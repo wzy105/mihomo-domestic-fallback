@@ -23,6 +23,7 @@ class BuildRulesetTests(unittest.TestCase):
                 "# comment\n"
                 "server=/example.com/114.114.114.114\n"
                 "server=/sub.example.net/114.114.114.114\n"
+            "server=/cn/114.114.114.114\n"
             ),
             {"example.com", "sub.example.net"},
         )
@@ -67,7 +68,7 @@ class BuildRulesetTests(unittest.TestCase):
             patterns,
         )
         self.assertIn("example.com", result)
-        self.assertIn("mail.example.com", result)
+        self.assertIn("+.mail.example.com", result)
         self.assertIn("only-sub.example.net", result)
         self.assertIn("+.clean.example.io", result)
         self.assertNotIn("+.example.com", result)
