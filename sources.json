@@ -1,0 +1,27 @@
+{
+  "sources": {
+    "dnsmasq_china_list": {
+      "url": "https://raw.githubusercontent.com/felixonmars/dnsmasq-china-list/master/accelerated-domains.china.conf",
+      "commit": "cec9ce1eb38bc8feced1282cf494a82e4e8b1e5f",
+      "parsed_domains": 107605
+    },
+    "sukka_surge_domestics": {
+      "url": "https://raw.githubusercontent.com/SukkaW/Surge/master/Source/non_ip/domestic.ts",
+      "commit": "f65116241954013f67975cd347f4fd9082cc5317",
+      "vendor_mappings": [
+        "ALIBABA",
+        "BAIDU",
+        "BILIBILI",
+        "BYTEDANCE",
+        "QIHOO360",
+        "TENCENT",
+        "XIAOMI"
+      ],
+      "parsed_vendor_patterns": 331
+    }
+  },
+  "result": {
+    "domain_patterns": 107466,
+    "subtraction": "conservative; overlapping suffix trees are narrowed to exact source apexes"
+  }
+}
