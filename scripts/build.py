@@ -29,11 +29,10 @@ def fetch(url):
 
 
 def get_revision(url):
-    try:
-        data = json.loads(fetch(url))
-        return data[0]["sha"] if data else "unavailable"
-    except Exception:
-        return "unavailable"
+    data = json.loads(fetch(url))
+    if not isinstance(data, list) or not data or not data[0].get("sha"):
+        raise ValueError("Could not resolve source revision from " + url)
+    return data[0]["sha"]
 
 
 def matching_brace(text, start, opening, closing):
@@ -279,17 +278,71 @@ def subtract_domains(domestic, vendor):
     return sorted(set(output))
 
 
+
+def validate_result(domestic, vendor, result):
+    """Fail the build if generated rules overlap vendor DNS or omit a clean source apex."""
+    matcher = VendorMatcher(vendor)
+    exact_rules = set()
+    suffix_rules = set()
+
+    if result != sorted(set(result)):
+        raise ValueError("Output rules are not unique and lexicographically sorted")
+
+    for rule in result:
+        if rule.startswith("+."):
+            domain = normalize_domain(rule[2:])
+            if domain not in domestic:
+                raise ValueError("Generated suffix is not present in dnsmasq source: " + rule)
+            if matcher.intersects_suffix(domain):
+                raise ValueError("Generated suffix overlaps a vendor DNS rule: " + rule)
+            suffix_rules.add(domain)
+        else:
+            if rule.startswith("."):
+                raise ValueError("Subdomain-only rules are not emitted by this generator: " + rule)
+            domain = normalize_domain(rule)
+            if domain not in domestic:
+                raise ValueError("Generated exact domain is not present in dnsmasq source: " + rule)
+            if matcher.matches(domain):
+                raise ValueError("Generated exact domain overlaps a vendor DNS rule: " + rule)
+            exact_rules.add(domain)
+
+    for domain in domestic:
+        covered = domain in exact_rules or any(
+            parent in suffix_rules for parent in ancestors(domain)
+        )
+        vendor_apex = matcher.matches(domain)
+        if vendor_apex and covered:
+            raise ValueError("Vendor-classified source apex leaked into fallback: " + domain)
+        if not vendor_apex and not covered:
+            raise ValueError("Non-vendor source apex is missing from fallback: " + domain)
+
+    return {
+        "exact_patterns": len(exact_rules),
+        "suffix_patterns": len(suffix_rules),
+        "vendor_overlap_patterns": 0,
+        "uncovered_non_vendor_source_apexes": 0,
+        "invalid_patterns": 0,
+        "duplicate_patterns": 0,
+    }
+
 def main():
-    print("Fetching dnsmasq-china-list...")
-    dnsmasq_text = fetch(DNSMASQ_URL)
-    print("Fetching Sukka DOMESTICS mappings...")
-    sukka_text = fetch(SUKKA_URL)
+    print("Resolving pinned upstream revisions...")
+    dnsmasq_revision = get_revision(DNSMASQ_API)
+    sukka_revision = get_revision(SUKKA_API)
+    dnsmasq_url = DNSMASQ_URL.replace("/master/", f"/{dnsmasq_revision}/")
+    sukka_url = SUKKA_URL.replace("/master/", f"/{sukka_revision}/")
+
+    print("Fetching dnsmasq-china-list at " + dnsmasq_revision)
+    dnsmasq_text = fetch(dnsmasq_url)
+    print("Fetching Sukka DOMESTICS at " + sukka_revision)
+    sukka_text = fetch(sukka_url)
 
     domestic = parse_dnsmasq(dnsmasq_text)
     vendor, vendor_names = parse_vendor_patterns(sukka_text)
     result = subtract_domains(domestic, vendor)
     if not result:
         raise ValueError("Resulting fallback domain set is empty")
+    validation = validate_result(domestic, vendor, result)
 
     OUT.write_text(
         "# Generated automatically; do not edit manually.\n"
@@ -299,19 +352,20 @@ def main():
     metadata = {
         "sources": {
             "dnsmasq_china_list": {
-                "url": DNSMASQ_URL,
-                "commit": get_revision(DNSMASQ_API),
+                "url": dnsmasq_url,
+                "commit": dnsmasq_revision,
                 "parsed_domains": len(domestic),
             },
             "sukka_surge_domestics": {
-                "url": SUKKA_URL,
-                "commit": get_revision(SUKKA_API),
+                "url": sukka_url,
+                "commit": sukka_revision,
                 "vendor_mappings": vendor_names,
                 "parsed_vendor_patterns": len(vendor),
             },
         },
         "result": {
             "domain_patterns": len(result),
+            "validation": validation,
             "subtraction": "conservative; overlapping suffix trees are narrowed to exact source apexes",
         },
     }
