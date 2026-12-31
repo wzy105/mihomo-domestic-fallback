@@ -1,0 +1,159 @@
+# Mihomo domestic DNS policy
+# Merge the dns: and rule-providers: sections into your existing config.
+# Vendor policies must stay above cn_domain_full.
+
+dns:
+  enable: true
+  ipv6: false
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+
+  # Bootstrap resolvers: IP addresses only, used to resolve DoH hostnames.
+  default-nameserver:
+    - 223.5.5.5
+    - 119.29.29.29
+
+  # Ordinary/default DNS. Keep this separate from vendor-specific policies.
+  nameserver:
+    - 223.5.5.5
+    - 119.29.29.29
+
+  nameserver-policy:
+    # Vendor exact-domain rules first.
+    'rule-set:vendor_alibaba_exact':
+      - https://dns.alidns.com/dns-query
+    'rule-set:vendor_tencent_exact':
+      - https://doh.pub/dns-query
+    'rule-set:vendor_bilibili_exact':
+      - https://doh.pub/dns-query
+    'rule-set:vendor_xiaomi_exact':
+      - https://doh.pub/dns-query
+    'rule-set:vendor_bytedance_exact':
+      - 180.184.2.2
+    'rule-set:vendor_baidu_exact':
+      - 180.76.76.76
+
+    # Vendor suffix / subdomain-only rules.
+    # Alibaba and Baidu exact overrides must be evaluated before Bilibili's
+    # broader bilivideo.com suffix rule.
+    'rule-set:vendor_alibaba_suffix':
+      - https://dns.alidns.com/dns-query
+    'rule-set:vendor_baidu_suffix':
+      - 180.76.76.76
+    'rule-set:vendor_tencent_suffix':
+      - https://doh.pub/dns-query
+    'rule-set:vendor_xiaomi_suffix':
+      - https://doh.pub/dns-query
+    'rule-set:vendor_bytedance_suffix':
+      - 180.184.2.2
+    'rule-set:vendor_bilibili_suffix':
+      - https://doh.pub/dns-query
+    'rule-set:vendor_qihoo360_suffix':
+      - https://doh.360.cn/dns-query
+
+    # Full domestic coverage must remain after every vendor-specific policy.
+    'rule-set:cn_domain_full':
+      - 119.29.29.29
+      - 223.5.5.5
+
+rule-providers:
+  vendor_alibaba_exact:
+    type: http
+    behavior: domain
+    format: mrs
+    url: https://raw.githubusercontent.com/wzy105/mihomo-domestic-fallback/main/vendor_alibaba_exact.mrs
+    path: ./rule-providers/vendor_alibaba_exact.mrs
+    interval: 86400
+  vendor_tencent_exact:
+    type: http
+    behavior: domain
+    format: mrs
+    url: https://raw.githubusercontent.com/wzy105/mihomo-domestic-fallback/main/vendor_tencent_exact.mrs
+    path: ./rule-providers/vendor_tencent_exact.mrs
+    interval: 86400
+  vendor_bilibili_exact:
+    type: http
+    behavior: domain
+    format: mrs
+    url: https://raw.githubusercontent.com/wzy105/mihomo-domestic-fallback/main/vendor_bilibili_exact.mrs
+    path: ./rule-providers/vendor_bilibili_exact.mrs
+    interval: 86400
+  vendor_xiaomi_exact:
+    type: http
+    behavior: domain
+    format: mrs
+    url: https://raw.githubusercontent.com/wzy105/mihomo-domestic-fallback/main/vendor_xiaomi_exact.mrs
+    path: ./rule-providers/vendor_xiaomi_exact.mrs
+    interval: 86400
+  vendor_bytedance_exact:
+    type: http
+    behavior: domain
+    format: mrs
+    url: https://raw.githubusercontent.com/wzy105/mihomo-domestic-fallback/main/vendor_bytedance_exact.mrs
+    path: ./rule-providers/vendor_bytedance_exact.mrs
+    interval: 86400
+  vendor_baidu_exact:
+    type: http
+    behavior: domain
+    format: mrs
+    url: https://raw.githubusercontent.com/wzy105/mihomo-domestic-fallback/main/vendor_baidu_exact.mrs
+    path: ./rule-providers/vendor_baidu_exact.mrs
+    interval: 86400
+
+  vendor_alibaba_suffix:
+    type: http
+    behavior: domain
+    format: mrs
+    url: https://raw.githubusercontent.com/wzy105/mihomo-domestic-fallback/main/vendor_alibaba_suffix.mrs
+    path: ./rule-providers/vendor_alibaba_suffix.mrs
+    interval: 86400
+  vendor_baidu_suffix:
+    type: http
+    behavior: domain
+    format: mrs
+    url: https://raw.githubusercontent.com/wzy105/mihomo-domestic-fallback/main/vendor_baidu_suffix.mrs
+    path: ./rule-providers/vendor_baidu_suffix.mrs
+    interval: 86400
+  vendor_tencent_suffix:
+    type: http
+    behavior: domain
+    format: mrs
+    url: https://raw.githubusercontent.com/wzy105/mihomo-domestic-fallback/main/vendor_tencent_suffix.mrs
+    path: ./rule-providers/vendor_tencent_suffix.mrs
+    interval: 86400
+  vendor_xiaomi_suffix:
+    type: http
+    behavior: domain
+    format: mrs
+    url: https://raw.githubusercontent.com/wzy105/mihomo-domestic-fallback/main/vendor_xiaomi_suffix.mrs
+    path: ./rule-providers/vendor_xiaomi_suffix.mrs
+    interval: 86400
+  vendor_bytedance_suffix:
+    type: http
+    behavior: domain
+    format: mrs
+    url: https://raw.githubusercontent.com/wzy105/mihomo-domestic-fallback/main/vendor_bytedance_suffix.mrs
+    path: ./rule-providers/vendor_bytedance_suffix.mrs
+    interval: 86400
+  vendor_bilibili_suffix:
+    type: http
+    behavior: domain
+    format: mrs
+    url: https://raw.githubusercontent.com/wzy105/mihomo-domestic-fallback/main/vendor_bilibili_suffix.mrs
+    path: ./rule-providers/vendor_bilibili_suffix.mrs
+    interval: 86400
+  vendor_qihoo360_suffix:
+    type: http
+    behavior: domain
+    format: mrs
+    url: https://raw.githubusercontent.com/wzy105/mihomo-domestic-fallback/main/vendor_qihoo360_suffix.mrs
+    path: ./rule-providers/vendor_qihoo360_suffix.mrs
+    interval: 86400
+
+  cn_domain_full:
+    type: http
+    behavior: domain
+    format: mrs
+    url: https://raw.githubusercontent.com/wzy105/mihomo-domestic-fallback/main/cn_domain_full.mrs
+    path: ./rule-providers/cn_domain_full.mrs
+    interval: 86400
