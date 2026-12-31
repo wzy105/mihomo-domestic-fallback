@@ -9,6 +9,8 @@ from build import (
     parse_vendor_patterns,
     subtract_domains,
     validate_result,
+    validate_full_result,
+    full_domain_patterns,
     vendor_matches,
 )
 
@@ -95,6 +97,28 @@ class BuildRulesetTests(unittest.TestCase):
         self.assertEqual(stats["vendor_overlap_patterns"], 0)
         self.assertEqual(stats["uncovered_non_vendor_source_apexes"], 0)
         self.assertEqual(stats["duplicate_patterns"], 0)
+
+
+    def test_full_coverage_preserves_siblings_of_vendor_exact_match(self):
+        domestic = {
+            "example.com",
+            "www.example.com",
+            "mail.example.com",
+            "qq.com",
+            "sohu.com",
+        }
+        vendor = [
+            ("exact", "www.example.com"),
+            ("suffix", "qq.com"),
+        ]
+        result = full_domain_patterns(domestic)
+        self.assertIn("+.example.com", result)
+        self.assertIn("+.qq.com", result)
+        self.assertIn("+.sohu.com", result)
+        stats = validate_full_result(domestic, vendor, result)
+        self.assertEqual(stats["covered_source_domains"], len(domestic))
+        self.assertEqual(stats["uncovered_source_domains"], 0)
+        self.assertGreater(stats["suffix_patterns_overlapping_vendor_rules"], 0)
 
     def test_vendor_matcher_respects_suffix_boundaries(self):
         patterns = [("suffix", "example.com"), ("exact", "exact.test")]
