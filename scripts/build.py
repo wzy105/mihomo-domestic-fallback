@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the conservative Mihomo domestic DNS fallback domain set."""
+"""Build Mihomo domestic DNS fallback rules from pinned-format upstream sources."""
 
 import ast
 import json
@@ -18,17 +18,17 @@ SUKKA_URL = "https://raw.githubusercontent.com/SukkaW/Surge/master/Source/non_ip
 DNSMASQ_API = "https://api.github.com/repos/felixonmars/dnsmasq-china-list/commits?path=accelerated-domains.china.conf&per_page=1"
 SUKKA_API = "https://api.github.com/repos/SukkaW/Surge/commits?path=Source/non_ip/domestic.ts&per_page=1"
 
-DOMAIN_RE = re.compile(r"^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+DOMAIN_RE = re.compile(r"^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
 SKIP_ROOTS = {"cn", "localhost", "local", "arpa"}
 
 
 def fetch(url):
     request = urllib.request.Request(url, headers={"User-Agent": "mihomo-domestic-fallback/1.0"})
-    with urllib.request.urlopen(request, timeout=60) as response:
+    with urllib.request.urlopen(request, timeout=90) as response:
         return response.read().decode("utf-8")
 
 
-def revision(url):
+def get_revision(url):
     try:
         data = json.loads(fetch(url))
         return data[0]["sha"] if data else "unavailable"
@@ -47,7 +47,7 @@ def matching_brace(text, start, opening, closing):
         ch = text[i]
         nxt = text[i + 1] if i + 1 < len(text) else ""
         if line_comment:
-            if ch == "\\n":
+            if ch == "\n":
                 line_comment = False
         elif block_comment:
             if ch == "*" and nxt == "/":
@@ -56,7 +56,7 @@ def matching_brace(text, start, opening, closing):
         elif quote:
             if escaped:
                 escaped = False
-            elif ch == "\\\\":
+            elif ch == "\\":
                 escaped = True
             elif ch == quote:
                 quote = None
@@ -66,7 +66,7 @@ def matching_brace(text, start, opening, closing):
         elif ch == "/" and nxt == "*":
             block_comment = True
             i += 1
-        elif ch in ("'", '"', "\u0060"):
+        elif ch in ("'", '"', chr(96)):
             quote = ch
         elif ch == opening:
             depth += 1
@@ -79,7 +79,7 @@ def matching_brace(text, start, opening, closing):
 
 
 def strip_comments(text):
-    out = []
+    output = []
     quote = None
     escaped = False
     line_comment = False
@@ -89,18 +89,18 @@ def strip_comments(text):
         ch = text[i]
         nxt = text[i + 1] if i + 1 < len(text) else ""
         if line_comment:
-            if ch == "\\n":
+            if ch == "\n":
                 line_comment = False
-                out.append(ch)
+                output.append(ch)
         elif block_comment:
             if ch == "*" and nxt == "/":
                 block_comment = False
                 i += 1
         elif quote:
-            out.append(ch)
+            output.append(ch)
             if escaped:
                 escaped = False
-            elif ch == "\\\\":
+            elif ch == "\\":
                 escaped = True
             elif ch == quote:
                 quote = None
@@ -111,11 +111,11 @@ def strip_comments(text):
             block_comment = True
             i += 1
         else:
-            out.append(ch)
-            if ch in ("'", '"', "\u0060"):
+            output.append(ch)
+            if ch in ("'", '"', chr(96)):
                 quote = ch
         i += 1
-    return "".join(out)
+    return "".join(output)
 
 
 def normalize_domain(raw):
@@ -147,45 +147,53 @@ def parse_dnsmasq(text):
     return domains
 
 
-def js_array_strings(mapping, field):
-    match = re.search(r"(?m)^\\s{4}" + re.escape(field) + r"\\s*:\\s*\\[", mapping)
+def parse_js_array_strings(mapping, field):
+    match = re.search(
+        r"(?m)^\s{4}" + re.escape(field) + r"\s*:\s*\[",
+        mapping,
+    )
     if not match:
         return []
     start = mapping.index("[", match.start())
     end = matching_brace(mapping, start, "[", "]")
-    array = strip_comments(mapping[start + 1:end])
-    tokens = re.findall(r"""'(?:\\\\.|[^'\\\\])*'|"(?:\\\\.|[^"\\\\])*" """, array)
-    result = []
+    array_source = strip_comments(mapping[start + 1:end])
+    token_pattern = r"""'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*" """
+    tokens = re.findall(token_pattern, array_source, flags=re.X)
+    values = []
     for token in tokens:
-        result.append(ast.literal_eval(token))
-    return result
+        values.append(ast.literal_eval(token.strip()))
+    return values
 
 
 def parse_vendor_patterns(source):
     marker = source.find("export const DOMESTICS")
     if marker < 0:
         raise ValueError("DOMESTICS declaration not found")
-    obj_start = source.find("{", marker)
-    obj_end = matching_brace(source, obj_start, "{", "}")
-    body = source[obj_start + 1:obj_end]
-    entries = list(re.finditer(r"(?m)^  ([A-Z][A-Z0-9_]+):\\s*\\{", body))
+    object_start = source.find("{", marker)
+    object_end = matching_brace(source, object_start, "{", "}")
+    body = source[object_start + 1:object_end]
+    entries = list(re.finditer(r"(?m)^  ([A-Z][A-Z0-9_]+):\s*\{", body))
     patterns = set()
+    mapping_names = set()
+
     for entry in entries:
+        mapping_names.add(entry.group(1))
         brace_start = body.find("{", entry.start())
         brace_end = matching_brace(body, brace_start, "{", "}")
         mapping = body[brace_start + 1:brace_end]
         for field in ("domains", "cdn_download_domains", "cdn_download_domains_global"):
-            for raw in js_array_strings(mapping, field):
-                kind = "suffix"
+            for raw in parse_js_array_strings(mapping, field):
                 raw = raw.strip()
+                kind = "suffix"
                 if raw.startswith("$"):
                     kind, raw = "exact", raw[1:]
                 elif raw.startswith("+"):
                     kind, raw = "subonly", raw[1:]
                 patterns.add((kind, normalize_domain(raw)))
+
     if not patterns:
         raise ValueError("No vendor DNS domains parsed")
-    return sorted(patterns)
+    return sorted(patterns), sorted(mapping_names)
 
 
 def subdomain_or_equal(domain, suffix):
@@ -214,6 +222,7 @@ def vendor_intersects_suffix(root, patterns):
 
 
 def subtract_domains(domestic, vendor):
+    """Conservative subtraction, using Mihomo domain-text match semantics."""
     output = []
     emitted_suffixes = []
     for domain in sorted(domestic, key=lambda item: (item.count("."), item)):
@@ -223,46 +232,53 @@ def subtract_domains(domestic, vendor):
             output.append("+." + domain)
             emitted_suffixes.append(domain)
         elif not vendor_matches(domain, vendor):
+            # Retain only the exact apex when emitting a broad suffix would overlap
+            # a vendor mapping somewhere below it.
             output.append(domain)
     return sorted(set(output))
 
 
 def main():
     print("Fetching dnsmasq-china-list...")
-    dnsmasq = fetch(DNSMASQ_URL)
+    dnsmasq_text = fetch(DNSMASQ_URL)
     print("Fetching Sukka DOMESTICS mappings...")
-    sukka = fetch(SUKKA_URL)
-    domestic = parse_dnsmasq(dnsmasq)
-    vendor = parse_vendor_patterns(sukka)
+    sukka_text = fetch(SUKKA_URL)
+
+    domestic = parse_dnsmasq(dnsmasq_text)
+    vendor, vendor_names = parse_vendor_patterns(sukka_text)
     result = subtract_domains(domestic, vendor)
     if not result:
         raise ValueError("Resulting fallback domain set is empty")
+
     OUT.write_text(
-        "# Generated automatically; do not edit manually.\\n" + "\\n".join(result) + "\\n",
+        "# Generated automatically; do not edit manually.\n"
+        + "\n".join(result) + "\n",
         encoding="utf-8",
     )
-    meta = {
+    metadata = {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "sources": {
             "dnsmasq_china_list": {
                 "url": DNSMASQ_URL,
-                "commit": revision(DNSMASQ_API),
+                "commit": get_revision(DNSMASQ_API),
                 "parsed_domains": len(domestic),
             },
             "sukka_surge_domestics": {
                 "url": SUKKA_URL,
-                "commit": revision(SUKKA_API),
+                "commit": get_revision(SUKKA_API),
+                "vendor_mappings": vendor_names,
                 "parsed_vendor_patterns": len(vendor),
             },
         },
         "result": {
             "domain_patterns": len(result),
-            "subtraction": "conservative; intersecting suffix trees are narrowed to exact source apexes",
+            "subtraction": "conservative; overlapping suffix trees are narrowed to exact source apexes",
         },
     }
-    META.write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+    META.write_text(json.dumps(metadata, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({
         "input_domains": len(domestic),
+        "vendor_mappings": len(vendor_names),
         "vendor_patterns": len(vendor),
         "output_patterns": len(result),
     }))
