@@ -11,6 +11,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "cn_domain_other.txt"
+OUT_FULL = ROOT / "cn_domain_full.txt"
 META = ROOT / "sources.json"
 
 DNSMASQ_URL = "https://raw.githubusercontent.com/felixonmars/dnsmasq-china-list/master/accelerated-domains.china.conf"
@@ -325,6 +326,61 @@ def validate_result(domestic, vendor, result):
         "duplicate_patterns": 0,
     }
 
+
+def full_domain_patterns(domestic):
+    """Create a lossless minimal suffix cover of all dnsmasq source domains."""
+    output = []
+    emitted_suffixes = set()
+    for domain in sorted(domestic, key=lambda item: (item.count("."), item)):
+        if any(parent in emitted_suffixes for parent in ancestors(domain)):
+            continue
+        output.append("+." + domain)
+        emitted_suffixes.add(domain)
+    return sorted(output)
+
+
+def validate_full_result(domestic, vendor, result):
+    """Validate complete domestic coverage; vendor overlap is handled by policy priority."""
+    matcher = VendorMatcher(vendor)
+    suffix_rules = set()
+
+    if result != sorted(set(result)):
+        raise ValueError("Full output rules are not unique and lexicographically sorted")
+
+    for rule in result:
+        if not rule.startswith("+."):
+            raise ValueError("Full domestic rules must use +. suffix semantics: " + rule)
+        domain = normalize_domain(rule[2:])
+        if domain not in domestic:
+            raise ValueError("Full rule root is not present in dnsmasq source: " + rule)
+        suffix_rules.add(domain)
+
+    uncovered = [
+        domain for domain in domestic
+        if not any(parent in suffix_rules for parent in ancestors(domain))
+    ]
+    if uncovered:
+        raise ValueError(
+            "Full domestic rules do not cover source domains: "
+            + ", ".join(uncovered[:10])
+        )
+
+    overlapping_suffixes = [
+        domain for domain in suffix_rules if matcher.intersects_suffix(domain)
+    ]
+    vendor_source_apexes = sum(1 for domain in domestic if matcher.matches(domain))
+
+    return {
+        "suffix_patterns": len(suffix_rules),
+        "covered_source_domains": len(domestic),
+        "vendor_source_apexes_relying_on_policy_priority": vendor_source_apexes,
+        "suffix_patterns_overlapping_vendor_rules": len(overlapping_suffixes),
+        "uncovered_source_domains": 0,
+        "invalid_patterns": 0,
+        "duplicate_patterns": 0,
+        "requires_vendor_policy_before_fallback": True,
+    }
+
 def main():
     print("Resolving pinned upstream revisions...")
     dnsmasq_revision = get_revision(DNSMASQ_API)
@@ -344,9 +400,17 @@ def main():
         raise ValueError("Resulting fallback domain set is empty")
     validation = validate_result(domestic, vendor, result)
 
+    full_result = full_domain_patterns(domestic)
+    full_validation = validate_full_result(domestic, vendor, full_result)
+
     OUT.write_text(
         "# Generated automatically; do not edit manually.\n"
         + "\n".join(result) + "\n",
+        encoding="utf-8",
+    )
+    OUT_FULL.write_text(
+        "# Full domestic coverage; vendor-specific nameserver policies must be placed first.\n"
+        + "\n".join(full_result) + "\n",
         encoding="utf-8",
     )
     metadata = {
@@ -366,7 +430,10 @@ def main():
         "result": {
             "domain_patterns": len(result),
             "validation": validation,
-            "subtraction": "conservative; overlapping suffix trees are narrowed to exact source apexes",
+            "subtraction": "conservative static difference; overlapping suffix trees are narrowed to exact source apexes",
+            "full_coverage_patterns": len(full_result),
+            "full_coverage_validation": full_validation,
+            "full_coverage_strategy": "include all domestic suffixes and place vendor nameserver-policy rules before this provider",
         },
     }
     META.write_text(json.dumps(metadata, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -375,6 +442,8 @@ def main():
         "vendor_mappings": len(vendor_names),
         "vendor_patterns": len(vendor),
         "output_patterns": len(result),
+        "full_coverage_patterns": len(full_result),
+        "full_coverage_vendor_overlap_patterns": full_validation["suffix_patterns_overlapping_vendor_rules"],
     }))
 
 
