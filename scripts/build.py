@@ -170,22 +170,29 @@ def parse_js_array_strings(mapping, field):
     return values
 
 
-def parse_vendor_patterns(source):
+def parse_vendor_mappings(source):
+    """Parse per-vendor DNS endpoints and domain patterns from Sukka DOMESTICS only."""
     marker = source.find("export const DOMESTICS")
     if marker < 0:
         raise ValueError("DOMESTICS declaration not found")
     object_start = source.find("{", marker)
     object_end = matching_brace(source, object_start, "{", "}")
     body = source[object_start + 1:object_end]
-    entries = list(re.finditer(r"(?m)^  ([A-Z][A-Z0-9_]+):\s*\{", body))
-    patterns = set()
-    mapping_names = set()
+    entries = list(re.finditer(r"(?m)^  ([A-Z][A-Z0-9_]+):\\s*\\{", body))
+    mappings = []
 
     for entry in entries:
-        mapping_names.add(entry.group(1))
+        name = entry.group(1)
         brace_start = body.find("{", entry.start())
         brace_end = matching_brace(body, brace_start, "{", "}")
         mapping = body[brace_start + 1:brace_end]
+
+        dns_match = re.search(r"""\\bdns\\s*:\\s*(['"])(.*?)\\1""", mapping)
+        if not dns_match:
+            raise ValueError("DNS endpoint missing from Sukka mapping: " + name)
+        dns = dns_match.group(2).strip()
+
+        patterns = set()
         for field in ("domains", "cdn_download_domains", "cdn_download_domains_global"):
             for raw in parse_js_array_strings(mapping, field):
                 raw = raw.strip()
@@ -196,9 +203,127 @@ def parse_vendor_patterns(source):
                     kind, raw = "subonly", raw[1:]
                 patterns.add((kind, normalize_domain(raw)))
 
-    if not patterns:
-        raise ValueError("No vendor DNS domains parsed")
-    return sorted(patterns), sorted(mapping_names)
+        if not patterns:
+            raise ValueError("No domain patterns parsed for vendor: " + name)
+        mappings.append({
+            "name": name,
+            "dns": dns,
+            "patterns": sorted(patterns),
+        })
+
+    if not mappings:
+        raise ValueError("No Sukka DOMESTICS vendor mappings parsed")
+    return mappings
+
+
+def parse_vendor_patterns(source):
+    """Return the union of all vendor patterns for conservative subtraction."""
+    mappings = parse_vendor_mappings(source)
+    patterns = sorted({
+        pattern
+        for mapping in mappings
+        for pattern in mapping["patterns"]
+    })
+    return patterns, [mapping["name"] for mapping in mappings]
+
+
+def split_vendor_pattern_tiers(patterns):
+    """Keep exact names separate from suffix trees so exact vendors can win globally."""
+    exact = set()
+    suffix = set()
+    for kind, domain in patterns:
+        if kind == "exact":
+            exact.add(domain)
+        elif kind == "subonly":
+            suffix.add("." + domain)  # subdomains only, excluding the apex
+        elif kind == "suffix":
+            suffix.add("+." + domain)  # apex and all subdomains
+        else:
+            raise ValueError("Unknown vendor pattern kind: " + kind)
+    return sorted(exact), sorted(suffix)
+
+
+def _pattern_matches(kind, root, domain):
+    if kind == "exact":
+        return domain == root
+    if kind == "suffix":
+        return subdomain_or_equal(domain, root)
+    if kind == "subonly":
+        return domain != root and domain.endswith("." + root)
+    raise ValueError("Unknown vendor pattern kind: " + kind)
+
+
+def _patterns_intersect(left, right):
+    left_kind, left_domain = left
+    right_kind, right_domain = right
+    if left_kind == "exact":
+        return _pattern_matches(right_kind, right_domain, left_domain)
+    if right_kind == "exact":
+        return _pattern_matches(left_kind, left_domain, right_domain)
+    # Both patterns describe a domain subtree. Their sets intersect whenever
+    # one root is equal to or below the other root.
+    return (
+        subdomain_or_equal(left_domain, right_domain)
+        or subdomain_or_equal(right_domain, left_domain)
+    )
+
+
+def validate_vendor_mapping_overlaps(mappings):
+    """Reject ambiguous cross-vendor overlaps; exact rules are allowed to override suffixes."""
+    exact_overrides = 0
+    for index, left in enumerate(mappings):
+        for right in mappings[index + 1:]:
+            if left["dns"] == right["dns"]:
+                continue
+            for left_pattern in left["patterns"]:
+                for right_pattern in right["patterns"]:
+                    if not _patterns_intersect(left_pattern, right_pattern):
+                        continue
+                    left_exact = left_pattern[0] == "exact"
+                    right_exact = right_pattern[0] == "exact"
+                    if left_exact != right_exact:
+                        exact_overrides += 1
+                    else:
+                        raise ValueError(
+                            "Ambiguous cross-vendor DNS overlap: "
+                            + left["name"] + " " + str(left_pattern)
+                            + " vs " + right["name"] + " " + str(right_pattern)
+                        )
+    return {
+        "cross_vendor_exact_overrides": exact_overrides,
+        "ambiguous_cross_vendor_overlaps": 0,
+    }
+
+
+def write_vendor_rulesets(mappings, root=ROOT):
+    """Write separate exact and suffix-only text providers for each vendor."""
+    outputs = []
+    root = Path(root)
+    for mapping in mappings:
+        exact, suffix = split_vendor_pattern_tiers(mapping["patterns"])
+        for tier, rules in (("exact", exact), ("suffix", suffix)):
+            if not rules:
+                continue
+            path = root / f"vendor_{mapping['name'].lower()}_{tier}.txt"
+            label = "exact domains" if tier == "exact" else "suffix and subdomain-only patterns"
+            path.write_text(
+                f"# Generated automatically from Sukka DOMESTICS; {label}. Do not edit manually.\\n"
+                + "\\n".join(rules) + "\\n",
+                encoding="utf-8",
+            )
+        outputs.append({
+            "name": mapping["name"],
+            "dns": mapping["dns"],
+            "exact_patterns": len(exact),
+            "suffix_patterns": len(suffix),
+            "exact_file": (
+                f"vendor_{mapping['name'].lower()}_exact.mrs" if exact else None
+            ),
+            "suffix_file": (
+                f"vendor_{mapping['name'].lower()}_suffix.mrs" if suffix else None
+            ),
+        })
+    return outputs
 
 
 def subdomain_or_equal(domain, suffix):
@@ -394,7 +519,15 @@ def main():
     sukka_text = fetch(sukka_url)
 
     domestic = parse_dnsmasq(dnsmasq_text)
-    vendor, vendor_names = parse_vendor_patterns(sukka_text)
+    vendor_mappings = parse_vendor_mappings(sukka_text)
+    vendor = sorted({
+        pattern
+        for mapping in vendor_mappings
+        for pattern in mapping["patterns"]
+    })
+    vendor_names = [mapping["name"] for mapping in vendor_mappings]
+    vendor_overlap_validation = validate_vendor_mapping_overlaps(vendor_mappings)
+    vendor_ruleset_outputs = write_vendor_rulesets(vendor_mappings)
     result = subtract_domains(domestic, vendor)
     if not result:
         raise ValueError("Resulting fallback domain set is empty")
@@ -425,6 +558,8 @@ def main():
                 "commit": sukka_revision,
                 "vendor_mappings": vendor_names,
                 "parsed_vendor_patterns": len(vendor),
+                "vendor_dns_mappings": vendor_ruleset_outputs,
+                "vendor_overlap_validation": vendor_overlap_validation,
             },
         },
         "result": {
@@ -441,6 +576,8 @@ def main():
         "input_domains": len(domestic),
         "vendor_mappings": len(vendor_names),
         "vendor_patterns": len(vendor),
+        "vendor_rulesets": len(vendor_ruleset_outputs),
+        "vendor_exact_overrides": vendor_overlap_validation["cross_vendor_exact_overrides"],
         "output_patterns": len(result),
         "full_coverage_patterns": len(full_result),
         "full_coverage_vendor_overlap_patterns": full_validation["suffix_patterns_overlapping_vendor_rules"],
