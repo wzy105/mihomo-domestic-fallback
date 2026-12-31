@@ -187,7 +187,7 @@ def parse_vendor_mappings(source):
         brace_end = matching_brace(body, brace_start, "{", "}")
         mapping = body[brace_start + 1:brace_end]
 
-        dns_match = re.search(r"""\bdns\s*:\s*(['"])(.*?)\\1""", mapping)
+        dns_match = re.search(r"""\bdns\s*:\s*(['"])(.*?)\1""", mapping)
         if not dns_match:
             raise ValueError("DNS endpoint missing from Sukka mapping: " + name)
         dns = dns_match.group(2).strip()
