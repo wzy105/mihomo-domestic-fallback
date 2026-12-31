@@ -30,6 +30,18 @@
       "invalid_patterns": 0,
       "duplicate_patterns": 0
     },
-    "subtraction": "conservative; overlapping suffix trees are narrowed to exact source apexes"
+    "subtraction": "conservative static difference; overlapping suffix trees are narrowed to exact source apexes",
+    "full_coverage_patterns": 107600,
+    "full_coverage_validation": {
+      "suffix_patterns": 107600,
+      "covered_source_domains": 107605,
+      "vendor_source_apexes_relying_on_policy_priority": 134,
+      "suffix_patterns_overlapping_vendor_rules": 243,
+      "uncovered_source_domains": 0,
+      "invalid_patterns": 0,
+      "duplicate_patterns": 0,
+      "requires_vendor_policy_before_fallback": true
+    },
+    "full_coverage_strategy": "include all domestic suffixes and place vendor nameserver-policy rules before this provider"
   }
 }
