@@ -6,6 +6,7 @@ Automatically generated Mihomo domain ruleset for domestic DNS fallback.
 
 - `cn_domain_other.mrs`: Mihomo binary domain ruleset.
 - `cn_domain_other.txt`: readable source list used to compile the MRS file.
+- `sources.json`: upstream commit revisions and generation statistics.
 
 Raw URL:
 
@@ -14,35 +15,26 @@ Raw URL:
 ## Data sources
 
 - [felixonmars/dnsmasq-china-list](https://github.com/felixonmars/dnsmasq-china-list), using `accelerated-domains.china.conf`.
-- [SukkaW/Surge](https://github.com/SukkaW/Surge), using `Source/non_ip/domestic.ts` and the `DOMESTICS` mappings (including CDN download domain arrays).
+- [SukkaW/Surge](https://github.com/SukkaW/Surge), using `Source/non_ip/domestic.ts` and `DOMESTICS` mappings, including CDN download domain arrays.
 
-The Sukka source is licensed under AGPL-3.0. See the upstream repository for the license and notices. This project independently parses its public mapping data and records the upstream revision in each generated build.
+The project records upstream commit revisions in `sources.json`. Sukka's upstream source is licensed under AGPL-3.0; consult the upstream repository for its license and notices. This repository consumes the published mapping data as an input and does not copy the TypeScript source file.
 
-## What the set means
+## Matching and subtraction
 
-The source list contains domains that dnsmasq-china-list sends to mainland DNS. Sukka's vendor DNS mappings are excluded before generating this fallback set.
+The domestic input is the domain list sent to mainland DNS by dnsmasq-china-list. Sukka vendor DNS mappings are removed before producing the fallback set.
 
-Sukka mapping syntax is respected:
+Sukka mapping notation is respected:
 - `$domain`: exact domain only.
 - `+domain`: subdomains only.
 - unprefixed `domain`: domain and its subdomains.
 
-The subtraction is conservative where a suffix cannot be represented without also matching a vendor-mapped subdomain. Such source suffixes are omitted rather than knowingly overlapping a vendor rule.
+The generator also includes `cdn_download_domains` and `cdn_download_domains_global`. It does not mix in `DOH_BOOTSTRAP`, `DIRECTS`, or `LAN`.
 
-`DOH_BOOTSTRAP`, `DIRECTS`, and `LAN` are not treated as vendor DNS mappings.
+Subtraction is conservative: if any vendor rule intersects a dnsmasq suffix tree, a broad fallback suffix is not emitted. The source apex is retained as an exact rule only when that apex itself is not vendor-mapped. Nested source entries are evaluated independently. This may omit some domestic subdomains, but avoids knowingly overlapping vendor DNS mappings.
 
 ## Use in Mihomo
 
-Add the following under `dns.nameserver-policy`:
-
-```yaml
-  'rule-set:cn_domain_other':
-    - 119.29.29.29
-    - 223.5.5.5
-    - system
-```
-
-And define the provider at the top-level `rule-providers` section:
+Add this under the top-level `rule-providers` section:
 
 ```yaml
 rule-providers:
@@ -50,13 +42,22 @@ rule-providers:
     type: http
     behavior: domain
     format: mrs
-    path: ./ruleset/cn_domain_other.mrs
     url: https://raw.githubusercontent.com/wzy105/mihomo-domestic-fallback/main/cn_domain_other.mrs
     interval: 86400
+```
+
+Then add this under `dns.nameserver-policy`:
+
+```yaml
+nameserver-policy:
+  'rule-set:cn_domain_other':
+    - 119.29.29.29
+    - 223.5.5.5
+    - 'system://'
 ```
 
 See the [Mihomo DNS documentation](https://wiki.metacubex.one/en/config/dns/) and [rule-provider documentation](https://wiki.metacubex.one/en/config/rule-providers/).
 
 ## Automation
 
-GitHub Actions checks upstream sources daily and on manual dispatch. It validates and compiles the domain list with the official Mihomo CLI, and commits only when generated files change.
+GitHub Actions checks upstream sources daily and on manual dispatch. It runs parser tests, generates the domain list, compiles it with the official Mihomo CLI, converts the MRS back to text for a round-trip validation, and commits only when generated files change.
