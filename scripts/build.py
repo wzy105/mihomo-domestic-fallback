@@ -1,0 +1,276 @@
+#!/usr/bin/env python3
+"""Build the conservative Mihomo domestic DNS fallback domain set."""
+
+import ast
+import json
+import re
+import sys
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+OUT = ROOT / "cn_domain_other.txt"
+META = ROOT / "sources.json"
+
+DNSMASQ_URL = "https://raw.githubusercontent.com/felixonmars/dnsmasq-china-list/master/accelerated-domains.china.conf"
+SUKKA_URL = "https://raw.githubusercontent.com/SukkaW/Surge/master/Source/non_ip/domestic.ts"
+DNSMASQ_API = "https://api.github.com/repos/felixonmars/dnsmasq-china-list/commits?path=accelerated-domains.china.conf&per_page=1"
+SUKKA_API = "https://api.github.com/repos/SukkaW/Surge/commits?path=Source/non_ip/domestic.ts&per_page=1"
+
+DOMAIN_RE = re.compile(r"^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+SKIP_ROOTS = {"cn", "localhost", "local", "arpa"}
+
+
+def fetch(url):
+    request = urllib.request.Request(url, headers={"User-Agent": "mihomo-domestic-fallback/1.0"})
+    with urllib.request.urlopen(request, timeout=60) as response:
+        return response.read().decode("utf-8")
+
+
+def revision(url):
+    try:
+        data = json.loads(fetch(url))
+        return data[0]["sha"] if data else "unavailable"
+    except Exception:
+        return "unavailable"
+
+
+def matching_brace(text, start, opening, closing):
+    depth = 0
+    quote = None
+    escaped = False
+    line_comment = False
+    block_comment = False
+    i = start
+    while i < len(text):
+        ch = text[i]
+        nxt = text[i + 1] if i + 1 < len(text) else ""
+        if line_comment:
+            if ch == "\\n":
+                line_comment = False
+        elif block_comment:
+            if ch == "*" and nxt == "/":
+                block_comment = False
+                i += 1
+        elif quote:
+            if escaped:
+                escaped = False
+            elif ch == "\\\\":
+                escaped = True
+            elif ch == quote:
+                quote = None
+        elif ch == "/" and nxt == "/":
+            line_comment = True
+            i += 1
+        elif ch == "/" and nxt == "*":
+            block_comment = True
+            i += 1
+        elif ch in ("'", '"', "\u0060"):
+            quote = ch
+        elif ch == opening:
+            depth += 1
+        elif ch == closing:
+            depth -= 1
+            if depth == 0:
+                return i
+        i += 1
+    raise ValueError("Unclosed source block")
+
+
+def strip_comments(text):
+    out = []
+    quote = None
+    escaped = False
+    line_comment = False
+    block_comment = False
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        nxt = text[i + 1] if i + 1 < len(text) else ""
+        if line_comment:
+            if ch == "\\n":
+                line_comment = False
+                out.append(ch)
+        elif block_comment:
+            if ch == "*" and nxt == "/":
+                block_comment = False
+                i += 1
+        elif quote:
+            out.append(ch)
+            if escaped:
+                escaped = False
+            elif ch == "\\\\":
+                escaped = True
+            elif ch == quote:
+                quote = None
+        elif ch == "/" and nxt == "/":
+            line_comment = True
+            i += 1
+        elif ch == "/" and nxt == "*":
+            block_comment = True
+            i += 1
+        else:
+            out.append(ch)
+            if ch in ("'", '"', "\u0060"):
+                quote = ch
+        i += 1
+    return "".join(out)
+
+
+def normalize_domain(raw):
+    value = raw.strip().strip(".").lower()
+    if not value or "*" in value or "?" in value or "/" in value:
+        raise ValueError("Unsupported domain pattern: " + repr(raw))
+    value = value.encode("idna").decode("ascii")
+    if not DOMAIN_RE.fullmatch(value):
+        raise ValueError("Invalid domain: " + repr(raw))
+    if value in SKIP_ROOTS:
+        raise ValueError("Overbroad/special root is not allowed: " + repr(raw))
+    return value
+
+
+def parse_dnsmasq(text):
+    domains = set()
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        match = re.match(r"^server=/([^/]+)/[^/]+", line)
+        if match:
+            try:
+                domains.add(normalize_domain(match.group(1)))
+            except ValueError as exc:
+                raise ValueError("Unsupported dnsmasq entry: " + match.group(1)) from exc
+    if not domains:
+        raise ValueError("No domains parsed from dnsmasq source")
+    return domains
+
+
+def js_array_strings(mapping, field):
+    match = re.search(r"(?m)^\\s{4}" + re.escape(field) + r"\\s*:\\s*\\[", mapping)
+    if not match:
+        return []
+    start = mapping.index("[", match.start())
+    end = matching_brace(mapping, start, "[", "]")
+    array = strip_comments(mapping[start + 1:end])
+    tokens = re.findall(r"""'(?:\\\\.|[^'\\\\])*'|"(?:\\\\.|[^"\\\\])*" """, array)
+    result = []
+    for token in tokens:
+        result.append(ast.literal_eval(token))
+    return result
+
+
+def parse_vendor_patterns(source):
+    marker = source.find("export const DOMESTICS")
+    if marker < 0:
+        raise ValueError("DOMESTICS declaration not found")
+    obj_start = source.find("{", marker)
+    obj_end = matching_brace(source, obj_start, "{", "}")
+    body = source[obj_start + 1:obj_end]
+    entries = list(re.finditer(r"(?m)^  ([A-Z][A-Z0-9_]+):\\s*\\{", body))
+    patterns = set()
+    for entry in entries:
+        brace_start = body.find("{", entry.start())
+        brace_end = matching_brace(body, brace_start, "{", "}")
+        mapping = body[brace_start + 1:brace_end]
+        for field in ("domains", "cdn_download_domains", "cdn_download_domains_global"):
+            for raw in js_array_strings(mapping, field):
+                kind = "suffix"
+                raw = raw.strip()
+                if raw.startswith("$"):
+                    kind, raw = "exact", raw[1:]
+                elif raw.startswith("+"):
+                    kind, raw = "subonly", raw[1:]
+                patterns.add((kind, normalize_domain(raw)))
+    if not patterns:
+        raise ValueError("No vendor DNS domains parsed")
+    return sorted(patterns)
+
+
+def subdomain_or_equal(domain, suffix):
+    return domain == suffix or domain.endswith("." + suffix)
+
+
+def vendor_matches(domain, patterns):
+    for kind, value in patterns:
+        if kind == "exact" and domain == value:
+            return True
+        if kind == "suffix" and subdomain_or_equal(domain, value):
+            return True
+        if kind == "subonly" and domain != value and subdomain_or_equal(domain, value):
+            return True
+    return False
+
+
+def vendor_intersects_suffix(root, patterns):
+    for kind, value in patterns:
+        if kind == "exact":
+            if subdomain_or_equal(value, root):
+                return True
+        elif subdomain_or_equal(value, root) or subdomain_or_equal(root, value):
+            return True
+    return False
+
+
+def subtract_domains(domestic, vendor):
+    output = []
+    emitted_suffixes = []
+    for domain in sorted(domestic, key=lambda item: (item.count("."), item)):
+        if any(subdomain_or_equal(domain, parent) for parent in emitted_suffixes):
+            continue
+        if not vendor_intersects_suffix(domain, vendor):
+            output.append("+." + domain)
+            emitted_suffixes.append(domain)
+        elif not vendor_matches(domain, vendor):
+            output.append(domain)
+    return sorted(set(output))
+
+
+def main():
+    print("Fetching dnsmasq-china-list...")
+    dnsmasq = fetch(DNSMASQ_URL)
+    print("Fetching Sukka DOMESTICS mappings...")
+    sukka = fetch(SUKKA_URL)
+    domestic = parse_dnsmasq(dnsmasq)
+    vendor = parse_vendor_patterns(sukka)
+    result = subtract_domains(domestic, vendor)
+    if not result:
+        raise ValueError("Resulting fallback domain set is empty")
+    OUT.write_text(
+        "# Generated automatically; do not edit manually.\\n" + "\\n".join(result) + "\\n",
+        encoding="utf-8",
+    )
+    meta = {
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "sources": {
+            "dnsmasq_china_list": {
+                "url": DNSMASQ_URL,
+                "commit": revision(DNSMASQ_API),
+                "parsed_domains": len(domestic),
+            },
+            "sukka_surge_domestics": {
+                "url": SUKKA_URL,
+                "commit": revision(SUKKA_API),
+                "parsed_vendor_patterns": len(vendor),
+            },
+        },
+        "result": {
+            "domain_patterns": len(result),
+            "subtraction": "conservative; intersecting suffix trees are narrowed to exact source apexes",
+        },
+    }
+    META.write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+    print(json.dumps({
+        "input_domains": len(domestic),
+        "vendor_patterns": len(vendor),
+        "output_patterns": len(result),
+    }))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as error:
+        print("ERROR:", error, file=sys.stderr)
+        raise
