@@ -7,6 +7,10 @@ Automatically generated Mihomo domain ruleset for domestic DNS fallback.
 - `cn_domain_other.mrs`: Mihomo binary domain ruleset.
 - `cn_domain_other.txt`: readable source list used to compile the MRS file.
 - `sources.json`: upstream commit revisions and generation statistics.
+- `vendor_<name>_exact.mrs`: exact vendor-domain providers.
+- `vendor_<name>_suffix.mrs`: vendor suffix and subdomain-only providers.
+
+The vendor providers are generated separately from Sukka's seven `DOMESTICS` mappings: ALIBABA, TENCENT, BILIBILI, XIAOMI, BYTEDANCE, BAIDU and QIHOO360. Each mapping's DNS endpoint is recorded in `sources.json`.
 
 Raw URL:
 
@@ -35,6 +39,27 @@ Sukka mapping notation is respected:
 The generator also includes `cdn_download_domains` and `cdn_download_domains_global`. It does not mix in `DOH_BOOTSTRAP`, `DIRECTS`, or `LAN`.
 
 Subtraction is conservative: if any vendor rule intersects a dnsmasq suffix tree, a broad fallback suffix is not emitted. The source apex is retained as an exact rule only when that apex itself is not vendor-mapped. Nested source entries are evaluated independently. This may omit some domestic subdomains, but avoids knowingly overlapping vendor DNS mappings.
+
+## Vendor DNS mapping
+
+Each vendor provider uses the DNS endpoint declared by Sukka's `DOMESTICS` source:
+
+| Vendor | DNS endpoint |
+|---|---|
+| ALIBABA | `https://dns.alidns.com/dns-query` |
+| TENCENT | `https://doh.pub/dns-query` |
+| BILIBILI | `https://doh.pub/dns-query` |
+| XIAOMI | `https://doh.pub/dns-query` |
+| BYTEDANCE | `180.184.2.2` |
+| BAIDU | `180.76.76.76` |
+| QIHOO360 | `https://doh.360.cn/dns-query` |
+
+The generator preserves all three source matching forms in Mihomo:
+- `$domain` becomes an exact-domain entry.
+- `+domain` becomes `.domain`, matching subdomains only (not the apex).
+- An unprefixed `domain` becomes `+.domain`, matching the apex and its subdomains.
+
+Exact-domain providers are published separately from suffix providers. This is necessary because a small number of exact Alibaba/Baidu CDN entries sit beneath Bilibili's broader `.bilivideo.com` rule. Put **all exact vendor providers first**, then all suffix providers, so those exceptions use their explicitly mapped DNS. The build fails on future ambiguous cross-vendor suffix overlaps instead of silently choosing a DNS server.
 
 ## Complete-coverage alternative
 
@@ -67,7 +92,37 @@ Then add this under `dns.nameserver-policy` **after all vendor-specific policies
 
 ```yaml
 nameserver-policy:
-  # Keep existing Sukka vendor DNS policies above this entry.
+  # First: exact vendor mappings.
+  'rule-set:vendor_alibaba_exact':
+    - https://dns.alidns.com/dns-query
+  'rule-set:vendor_tencent_exact':
+    - https://doh.pub/dns-query
+  'rule-set:vendor_bilibili_exact':
+    - https://doh.pub/dns-query
+  'rule-set:vendor_xiaomi_exact':
+    - https://doh.pub/dns-query
+  'rule-set:vendor_bytedance_exact':
+    - 180.184.2.2
+  'rule-set:vendor_baidu_exact':
+    - 180.76.76.76
+
+  # Second: suffix and subdomain-only vendor mappings.
+  'rule-set:vendor_alibaba_suffix':
+    - https://dns.alidns.com/dns-query
+  'rule-set:vendor_tencent_suffix':
+    - https://doh.pub/dns-query
+  'rule-set:vendor_bilibili_suffix':
+    - https://doh.pub/dns-query
+  'rule-set:vendor_xiaomi_suffix':
+    - https://doh.pub/dns-query
+  'rule-set:vendor_bytedance_suffix':
+    - 180.184.2.2
+  'rule-set:vendor_baidu_suffix':
+    - 180.76.76.76
+  'rule-set:vendor_qihoo360_suffix':
+    - https://doh.360.cn/dns-query
+
+  # Third: all remaining domestic domains.
   'rule-set:cn_domain_full':
     - 119.29.29.29
     - 223.5.5.5
