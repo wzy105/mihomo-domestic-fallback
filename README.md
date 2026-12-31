@@ -60,6 +60,9 @@ nameserver-policy:
     - 'system://'
 ```
 
+**Policy order matters:** place vendor-specific DNS policies first, then `rule-set:cn_domain_other`, and only after that place broad policies such as `rule-set:cn_domain`. Mihomo uses the first matching `nameserver-policy` entry; putting the broad China set above this fallback can shadow it.
+
+
 See the [Mihomo DNS documentation](https://wiki.metacubex.one/en/config/dns/) and [rule-provider documentation](https://wiki.metacubex.one/en/config/rule-providers/).
 
 ## Automation
