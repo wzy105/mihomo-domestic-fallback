@@ -138,10 +138,15 @@ def parse_dnsmasq(text):
             continue
         match = re.match(r"^server=/([^/]+)/[^/]+", line)
         if match:
+            raw = match.group(1).strip().strip(".").lower()
+            # Top-level entries (for example .cn) are intentionally excluded:
+            # they are too broad for this fallback ruleset.
+            if "." not in raw or raw in SKIP_ROOTS:
+                continue
             try:
-                domains.add(normalize_domain(match.group(1)))
+                domains.add(normalize_domain(raw))
             except ValueError as exc:
-                raise ValueError("Unsupported dnsmasq entry: " + match.group(1)) from exc
+                raise ValueError("Unsupported dnsmasq entry: " + raw) from exc
     if not domains:
         raise ValueError("No domains parsed from dnsmasq source")
     return domains
