@@ -167,8 +167,16 @@ def main():
             stderr=subprocess.STDOUT,
         )
         try:
-            # qq.com is deliberately present in both the vendor fixture and full domestic set.
+            # Tencent's actual upstream mapping overlaps the full domestic provider.
             assert_resolution("www.qq.com", VENDOR_IP, process, log_path)
+            # Alibaba exact and Baidu exact entries must override Bilibili's broad
+            # subdomain-only bilivideo.com mapping, regardless of provider order.
+            assert_resolution(
+                "upos-sz-mirrorali.bilivideo.com", VENDOR_IP, process, log_path
+            )
+            assert_resolution(
+                "upos-sz-mirrorbd.bilivideo.com", VENDOR_IP, process, log_path
+            )
             # sohu.com is only matched by the full domestic set.
             assert_resolution("www.sohu.com", FALLBACK_IP, process, log_path)
         finally:
