@@ -7,7 +7,6 @@ from bisect import bisect_left
 import re
 import sys
 import urllib.request
-from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -298,7 +297,6 @@ def main():
         encoding="utf-8",
     )
     metadata = {
-        "generated_at": datetime.now(timezone.utc).isoformat(),
         "sources": {
             "dnsmasq_china_list": {
                 "url": DNSMASQ_URL,
