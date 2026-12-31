@@ -12,6 +12,9 @@ from build import (
     validate_full_result,
     full_domain_patterns,
     vendor_matches,
+    parse_vendor_mappings,
+    split_vendor_pattern_tiers,
+    validate_vendor_mapping_overlaps,
 )
 
 
@@ -34,6 +37,7 @@ class BuildRulesetTests(unittest.TestCase):
     def test_parse_sukka_vendor_mapping_semantics(self):
         source = """export const DOMESTICS = {
   EXAMPLE: {
+    dns: 'https://dns.example.test/dns-query',
     domains: [
       '$exact.example.com',
       '+children.example.net',
@@ -51,6 +55,68 @@ class BuildRulesetTests(unittest.TestCase):
         self.assertIn(("subonly", "children.example.net"), patterns)
         self.assertIn(("suffix", "suffix.example.org"), patterns)
         self.assertIn(("suffix", "cdn.example.io"), patterns)
+
+    def test_parse_vendor_dns_mappings_and_split_exact_suffix_tiers(self):
+        source = """export const DOMESTICS = {
+  ALIBABA: {
+    dns: 'https://dns.alidns.com/dns-query',
+    domains: [
+      '$exact.example.com',
+      '+children.example.net',
+      'suffix.example.org',
+    ],
+    cdn_download_domains: [],
+    cdn_download_domains_global: [],
+  },
+  BYTEDANCE: {
+    dns: '180.184.2.2',
+    domains: [
+      'bytedance.example',
+    ],
+    cdn_download_domains: [],
+    cdn_download_domains_global: [],
+  },
+};
+export const DOH_BOOTSTRAP = {
+  DNSPOD: {
+    dns: '119.29.29.29',
+    domains: ['$should-not-be-parsed.example'],
+  },
+};"""
+        mappings = parse_vendor_mappings(source)
+        self.assertEqual([item["name"] for item in mappings], ["ALIBABA", "BYTEDANCE"])
+        self.assertEqual(mappings[0]["dns"], "https://dns.alidns.com/dns-query")
+        exact, suffix = split_vendor_pattern_tiers(mappings[0]["patterns"])
+        self.assertEqual(exact, ["exact.example.com"])
+        self.assertEqual(
+            suffix,
+            ["+.suffix.example.org", ".children.example.net"],
+        )
+        self.assertNotIn(
+            ("exact", "should-not-be-parsed.example"),
+            [pattern for item in mappings for pattern in item["patterns"]],
+        )
+
+    def test_vendor_overlap_validation_allows_exact_over_suffix_only(self):
+        mappings = [
+            {"name": "EXACT", "dns": "https://one.example/dns-query",
+             "patterns": [("exact", "cdn.example.com")]},
+            {"name": "SUFFIX", "dns": "https://two.example/dns-query",
+             "patterns": [("subonly", "example.com")]},
+        ]
+        stats = validate_vendor_mapping_overlaps(mappings)
+        self.assertEqual(stats["cross_vendor_exact_overrides"], 1)
+        self.assertEqual(stats["ambiguous_cross_vendor_overlaps"], 0)
+
+    def test_vendor_overlap_validation_rejects_ambiguous_suffixes(self):
+        mappings = [
+            {"name": "ONE", "dns": "https://one.example/dns-query",
+             "patterns": [("suffix", "example.com")]},
+            {"name": "TWO", "dns": "https://two.example/dns-query",
+             "patterns": [("subonly", "example.com")]},
+        ]
+        with self.assertRaises(ValueError):
+            validate_vendor_mapping_overlaps(mappings)
 
     def test_subtraction_preserves_vendor_semantics(self):
         patterns = [
