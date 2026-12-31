@@ -8,6 +8,7 @@ from build import (
     parse_dnsmasq,
     parse_vendor_patterns,
     subtract_domains,
+    validate_result,
     vendor_matches,
 )
 
@@ -17,13 +18,13 @@ class BuildRulesetTests(unittest.TestCase):
         self.assertEqual(normalize_domain("WWW.Example.COM."), "www.example.com")
         self.assertEqual(normalize_domain("例子.测试"), "xn--fsqu00a.xn--0zwm56d")
 
-    def test_parse_dnsmasq(self):
+    def test_parse_dnsmasq_skips_top_level(self):
         self.assertEqual(
             parse_dnsmasq(
                 "# comment\n"
                 "server=/example.com/114.114.114.114\n"
                 "server=/sub.example.net/114.114.114.114\n"
-            "server=/cn/114.114.114.114\n"
+                "server=/cn/114.114.114.114\n"
             ),
             {"example.com", "sub.example.net"},
         )
@@ -49,24 +50,22 @@ class BuildRulesetTests(unittest.TestCase):
         self.assertIn(("suffix", "suffix.example.org"), patterns)
         self.assertIn(("suffix", "cdn.example.io"), patterns)
 
-    def test_subtraction_does_not_flatten_exact_vendor_rule_to_parent(self):
+    def test_subtraction_preserves_vendor_semantics(self):
         patterns = [
             ("exact", "www.example.com"),
             ("subonly", "only-sub.example.net"),
             ("suffix", "vendor.example.org"),
         ]
-        result = subtract_domains(
-            {
-                "example.com",
-                "www.example.com",
-                "mail.example.com",
-                "only-sub.example.net",
-                "vendor.example.org",
-                "child.vendor.example.org",
-                "clean.example.io",
-            },
-            patterns,
-        )
+        domestic = {
+            "example.com",
+            "www.example.com",
+            "mail.example.com",
+            "only-sub.example.net",
+            "vendor.example.org",
+            "child.vendor.example.org",
+            "clean.example.io",
+        }
+        result = subtract_domains(domestic, patterns)
         self.assertIn("example.com", result)
         self.assertIn("+.mail.example.com", result)
         self.assertIn("only-sub.example.net", result)
@@ -75,6 +74,27 @@ class BuildRulesetTests(unittest.TestCase):
         self.assertNotIn("www.example.com", result)
         self.assertNotIn("vendor.example.org", result)
         self.assertNotIn("child.vendor.example.org", result)
+
+    def test_validator_proves_no_vendor_overlap_or_missing_apex(self):
+        patterns = [
+            ("exact", "www.example.com"),
+            ("subonly", "only-sub.example.net"),
+            ("suffix", "vendor.example.org"),
+        ]
+        domestic = {
+            "example.com",
+            "www.example.com",
+            "mail.example.com",
+            "only-sub.example.net",
+            "vendor.example.org",
+            "child.vendor.example.org",
+            "clean.example.io",
+        }
+        result = subtract_domains(domestic, patterns)
+        stats = validate_result(domestic, patterns, result)
+        self.assertEqual(stats["vendor_overlap_patterns"], 0)
+        self.assertEqual(stats["uncovered_non_vendor_source_apexes"], 0)
+        self.assertEqual(stats["duplicate_patterns"], 0)
 
     def test_vendor_matcher_respects_suffix_boundaries(self):
         patterns = [("suffix", "example.com"), ("exact", "exact.test")]
