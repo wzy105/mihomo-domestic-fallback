@@ -77,8 +77,41 @@ jobs:
           PY
           mv /tmp/cn_domain_other.mrs cn_domain_other.mrs
 
-      - name: Validate Mihomo DNS rule-provider integration
+          /tmp/mihomo convert-ruleset domain text cn_domain_full.txt /tmp/cn_domain_full.mrs
+          test -s /tmp/cn_domain_full.mrs
+          /tmp/mihomo convert-ruleset domain mrs /tmp/cn_domain_full.mrs /tmp/full-roundtrip.txt
+          test -s /tmp/full-roundtrip.txt
+          python - <<'PY'
+          from pathlib import Path
+
+          def rules(path):
+              return sorted(
+                  line.strip()
+                  for line in Path(path).read_text(encoding="utf-8").splitlines()
+                  if line.strip() and not line.lstrip().startswith("#")
+              )
+
+          expected = rules("cn_domain_full.txt")
+          actual = rules("/tmp/full-roundtrip.txt")
+          if expected != actual:
+              missing = sorted(set(expected) - set(actual))[:10]
+              extra = sorted(set(actual) - set(expected))[:10]
+              raise SystemExit(
+                  f"Full MRS round-trip mismatch: expected={len(expected)}, actual={len(actual)}, "
+                  f"missing={missing}, extra={extra}"
+              )
+          print(f"Full MRS round-trip exact match: {len(expected)} domain rules")
+          PY
+          mv /tmp/cn_domain_full.mrs cn_domain_full.mrs
+
+      - name: Validate conservative Mihomo DNS rule-provider integration
         run: /tmp/mihomo -t -f mihomo-smoke-test.yaml
+
+      - name: Test ordered vendor-over-domestic DNS policy at runtime
+        run: |
+          set -euo pipefail
+          /tmp/mihomo convert-ruleset domain text tests/fixtures/vendor-test.txt vendor-test.mrs
+          python tests/test_mihomo_policy.py
 
       - name: Commit generated files when changed
         shell: bash
@@ -86,7 +119,7 @@ jobs:
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add cn_domain_other.txt cn_domain_other.mrs sources.json
+          git add cn_domain_other.txt cn_domain_other.mrs cn_domain_full.txt cn_domain_full.mrs sources.json
           if git diff --cached --quiet; then
             echo "No generated changes."
             exit 0
