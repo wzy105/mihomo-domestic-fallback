@@ -3,6 +3,7 @@
 
 import ast
 import json
+from bisect import bisect_left
 import re
 import sys
 import urllib.request
@@ -205,38 +206,67 @@ def subdomain_or_equal(domain, suffix):
     return domain == suffix or domain.endswith("." + suffix)
 
 
+def ancestors(domain):
+    labels = domain.split(".")
+    for index in range(len(labels)):
+        yield ".".join(labels[index:])
+
+
+def has_descendant(sorted_domains, root):
+    prefix = root + "."
+    index = bisect_left(sorted_domains, prefix)
+    return index < len(sorted_domains) and sorted_domains[index].startswith(prefix)
+
+
+class VendorMatcher:
+    def __init__(self, patterns):
+        self.exact = {value for kind, value in patterns if kind == "exact"}
+        self.suffix = {value for kind, value in patterns if kind == "suffix"}
+        self.subonly = {value for kind, value in patterns if kind == "subonly"}
+        self.broad_sorted = sorted(self.suffix | self.subonly)
+        self.exact_sorted = sorted(self.exact)
+
+    def matches(self, domain):
+        if domain in self.exact:
+            return True
+        for parent in ancestors(domain):
+            if parent in self.suffix:
+                return True
+            if parent != domain and parent in self.subonly:
+                return True
+        return False
+
+    def intersects_suffix(self, root):
+        # A suffix/subdomain-only vendor rule above, equal to, or below root
+        # intersects this source suffix tree.
+        if any(parent in self.suffix or parent in self.subonly for parent in ancestors(root)):
+            return True
+        if has_descendant(self.broad_sorted, root):
+            return True
+        # Exact vendor names only intersect when they are root or descendants.
+        return has_descendant(self.exact_sorted, root) or root in self.exact
+
+
 def vendor_matches(domain, patterns):
-    for kind, value in patterns:
-        if kind == "exact" and domain == value:
-            return True
-        if kind == "suffix" and subdomain_or_equal(domain, value):
-            return True
-        if kind == "subonly" and domain != value and subdomain_or_equal(domain, value):
-            return True
-    return False
+    return VendorMatcher(patterns).matches(domain)
 
 
 def vendor_intersects_suffix(root, patterns):
-    for kind, value in patterns:
-        if kind == "exact":
-            if subdomain_or_equal(value, root):
-                return True
-        elif subdomain_or_equal(value, root) or subdomain_or_equal(root, value):
-            return True
-    return False
+    return VendorMatcher(patterns).intersects_suffix(root)
 
 
 def subtract_domains(domestic, vendor):
     """Conservative subtraction, using Mihomo domain-text match semantics."""
+    matcher = VendorMatcher(vendor)
     output = []
-    emitted_suffixes = []
+    emitted_suffixes = set()
     for domain in sorted(domestic, key=lambda item: (item.count("."), item)):
-        if any(subdomain_or_equal(domain, parent) for parent in emitted_suffixes):
+        if any(parent in emitted_suffixes for parent in ancestors(domain)):
             continue
-        if not vendor_intersects_suffix(domain, vendor):
+        if not matcher.intersects_suffix(domain):
             output.append("+." + domain)
-            emitted_suffixes.append(domain)
-        elif not vendor_matches(domain, vendor):
+            emitted_suffixes.add(domain)
+        elif not matcher.matches(domain):
             # Retain only the exact apex when emitting a broad suffix would overlap
             # a vendor mapping somewhere below it.
             output.append(domain)
