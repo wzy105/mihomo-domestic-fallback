@@ -104,6 +104,36 @@ jobs:
           PY
           mv /tmp/cn_domain_full.mrs cn_domain_full.mrs
 
+          shopt -s nullglob
+          vendor_files=(vendor_*.txt)
+          test "${#vendor_files[@]}" -gt 0
+          for vendor_txt in "${vendor_files[@]}"; do
+            base="${vendor_txt%.txt}"
+            /tmp/mihomo convert-ruleset domain text "$vendor_txt" "/tmp/${base}.mrs"
+            test -s "/tmp/${base}.mrs"
+            /tmp/mihomo convert-ruleset domain mrs "/tmp/${base}.mrs" "/tmp/${base}-roundtrip.txt"
+            python - "$vendor_txt" "/tmp/${base}-roundtrip.txt" <<'PY'
+          import sys
+          from pathlib import Path
+
+          def rules(path):
+              return sorted(
+                  line.strip()
+                  for line in Path(path).read_text(encoding="utf-8").splitlines()
+                  if line.strip() and not line.lstrip().startswith("#")
+              )
+
+          expected, actual = rules(sys.argv[1]), rules(sys.argv[2])
+          if expected != actual:
+              raise SystemExit(
+                  f"Vendor MRS round-trip mismatch for {sys.argv[1]}: "
+                  f"expected={len(expected)}, actual={len(actual)}"
+              )
+          print(f"Vendor MRS round-trip exact match: {sys.argv[1]} ({len(expected)} rules)")
+          PY
+            mv "/tmp/${base}.mrs" "${base}.mrs"
+          done
+
       - name: Validate conservative Mihomo DNS rule-provider integration
         run: /tmp/mihomo -t -f mihomo-smoke-test.yaml
 
@@ -119,7 +149,7 @@ jobs:
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add cn_domain_other.txt cn_domain_other.mrs cn_domain_full.txt cn_domain_full.mrs sources.json
+          git add cn_domain_other.txt cn_domain_other.mrs cn_domain_full.txt cn_domain_full.mrs vendor_*.txt vendor_*.mrs sources.json
           if git diff --cached --quiet; then
             echo "No generated changes."
             exit 0
