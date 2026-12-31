@@ -212,10 +212,17 @@ def ancestors(domain):
         yield ".".join(labels[index:])
 
 
-def has_descendant(sorted_domains, root):
-    prefix = root + "."
-    index = bisect_left(sorted_domains, prefix)
-    return index < len(sorted_domains) and sorted_domains[index].startswith(prefix)
+def reversed_domain(domain):
+    return ".".join(reversed(domain.split(".")))
+
+
+def has_descendant(sorted_reversed_domains, root):
+    prefix = reversed_domain(root) + "."
+    index = bisect_left(sorted_reversed_domains, prefix)
+    return (
+        index < len(sorted_reversed_domains)
+        and sorted_reversed_domains[index].startswith(prefix)
+    )
 
 
 class VendorMatcher:
@@ -223,8 +230,8 @@ class VendorMatcher:
         self.exact = {value for kind, value in patterns if kind == "exact"}
         self.suffix = {value for kind, value in patterns if kind == "suffix"}
         self.subonly = {value for kind, value in patterns if kind == "subonly"}
-        self.broad_sorted = sorted(self.suffix | self.subonly)
-        self.exact_sorted = sorted(self.exact)
+        self.broad_sorted = sorted(reversed_domain(value) for value in (self.suffix | self.subonly))
+        self.exact_sorted = sorted(reversed_domain(value) for value in self.exact)
 
     def matches(self, domain):
         if domain in self.exact:
