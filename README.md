@@ -17,7 +17,11 @@ Raw URL:
 - [felixonmars/dnsmasq-china-list](https://github.com/felixonmars/dnsmasq-china-list), using `accelerated-domains.china.conf`.
 - [SukkaW/Surge](https://github.com/SukkaW/Surge), using `Source/non_ip/domestic.ts` and `DOMESTICS` mappings, including CDN download domain arrays.
 
-The project records upstream commit revisions in `sources.json`. Sukka's upstream source is licensed under AGPL-3.0; consult the upstream repository for its license and notices. This repository consumes the published mapping data as an input and does not copy the TypeScript source file.
+The project records upstream commit revisions in `sources.json`. The upstream repositories declare these licenses:
+- [dnsmasq-china-list: WTFPL v2](https://github.com/felixonmars/dnsmasq-china-list/blob/master/LICENSE)
+- [SukkaW/Surge: GNU AGPL v3](https://github.com/SukkaW/Surge/blob/master/LICENSE)
+
+This project consumes the upstream domain and mapping data as inputs; it does not copy the original TypeScript source file. Review the upstream license files when redistributing or modifying generated data.
 
 ## Matching and subtraction
 
