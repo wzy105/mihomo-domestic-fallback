@@ -178,7 +178,7 @@ def parse_vendor_mappings(source):
     object_start = source.find("{", marker)
     object_end = matching_brace(source, object_start, "{", "}")
     body = source[object_start + 1:object_end]
-    entries = list(re.finditer(r"(?m)^  ([A-Z][A-Z0-9_]+):\\s*\\{", body))
+    entries = list(re.finditer(r"(?m)^  ([A-Z][A-Z0-9_]+):\s*\{", body))
     mappings = []
 
     for entry in entries:
@@ -187,7 +187,7 @@ def parse_vendor_mappings(source):
         brace_end = matching_brace(body, brace_start, "{", "}")
         mapping = body[brace_start + 1:brace_end]
 
-        dns_match = re.search(r"""\\bdns\\s*:\\s*(['"])(.*?)\\1""", mapping)
+        dns_match = re.search(r"""\bdns\s*:\s*(['"])(.*?)\\1""", mapping)
         if not dns_match:
             raise ValueError("DNS endpoint missing from Sukka mapping: " + name)
         dns = dns_match.group(2).strip()
@@ -307,8 +307,8 @@ def write_vendor_rulesets(mappings, root=ROOT):
             path = root / f"vendor_{mapping['name'].lower()}_{tier}.txt"
             label = "exact domains" if tier == "exact" else "suffix and subdomain-only patterns"
             path.write_text(
-                f"# Generated automatically from Sukka DOMESTICS; {label}. Do not edit manually.\\n"
-                + "\\n".join(rules) + "\\n",
+                f"# Generated automatically from Sukka DOMESTICS; {label}. Do not edit manually.\n"
+                + "\n".join(rules) + "\n",
                 encoding="utf-8",
             )
         outputs.append({
