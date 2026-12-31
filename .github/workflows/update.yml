@@ -1,0 +1,70 @@
+name: Update domestic fallback ruleset
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-domestic-fallback
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Test generator
+        run: python -m unittest discover -s tests -v
+
+      - name: Generate domain list
+        run: python scripts/build.py
+
+      - name: Download latest Mihomo CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          release_json="$(curl -fsSL https://api.github.com/repos/MetaCubeX/mihomo/releases/latest)"
+          asset_url="$(python -c 'import json,sys; d=json.load(sys.stdin); a=[x for x in d["assets"] if x["name"].startswith("mihomo-linux-amd64-compatible-") and x["name"].endswith(".gz")]; print(a[0]["browser_download_url"] if a else "")' <<< "$release_json")"
+          test -n "$asset_url"
+          curl -fsSL "$asset_url" -o /tmp/mihomo.gz
+          gzip -dc /tmp/mihomo.gz > /tmp/mihomo
+          chmod +x /tmp/mihomo
+          /tmp/mihomo -v
+
+      - name: Compile and validate MRS
+        shell: bash
+        run: |
+          set -euo pipefail
+          /tmp/mihomo convert-ruleset domain text cn_domain_other.txt /tmp/cn_domain_other.mrs
+          test -s /tmp/cn_domain_other.mrs
+          test "$(stat -c%s /tmp/cn_domain_other.mrs)" -gt 100
+          /tmp/mihomo convert-ruleset domain mrs /tmp/cn_domain_other.mrs /tmp/roundtrip.txt
+          test -s /tmp/roundtrip.txt
+          mv /tmp/cn_domain_other.mrs cn_domain_other.mrs
+
+      - name: Commit generated files when changed
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add cn_domain_other.txt cn_domain_other.mrs sources.json
+          if git diff --cached --quiet; then
+            echo "No generated changes."
+            exit 0
+          fi
+          git commit -m "Update generated domestic DNS fallback ruleset"
+          git push
