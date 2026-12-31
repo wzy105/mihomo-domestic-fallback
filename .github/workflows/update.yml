@@ -77,6 +77,9 @@ jobs:
           PY
           mv /tmp/cn_domain_other.mrs cn_domain_other.mrs
 
+      - name: Validate Mihomo DNS rule-provider integration
+        run: /tmp/mihomo -t -f mihomo-smoke-test.yaml
+
       - name: Commit generated files when changed
         shell: bash
         run: |
