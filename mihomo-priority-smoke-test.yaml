@@ -13,17 +13,39 @@ dns:
   nameserver:
     - 127.0.0.1:5302
   nameserver-policy:
-    'rule-set:vendor_test':
+    # All exact vendor entries must precede broad suffix entries.
+    'rule-set:vendor_alibaba_exact':
+      - 127.0.0.1:5301
+    'rule-set:vendor_baidu_exact':
+      - 127.0.0.1:5301
+    'rule-set:vendor_tencent_suffix':
+      - 127.0.0.1:5301
+    'rule-set:vendor_bilibili_suffix':
       - 127.0.0.1:5301
     'rule-set:cn_domain_full':
       - 127.0.0.1:5302
 
 rule-providers:
-  vendor_test:
+  vendor_alibaba_exact:
     type: file
     behavior: domain
     format: mrs
-    path: ./vendor-test.mrs
+    path: ./vendor_alibaba_exact.mrs
+  vendor_baidu_exact:
+    type: file
+    behavior: domain
+    format: mrs
+    path: ./vendor_baidu_exact.mrs
+  vendor_tencent_suffix:
+    type: file
+    behavior: domain
+    format: mrs
+    path: ./vendor_tencent_suffix.mrs
+  vendor_bilibili_suffix:
+    type: file
+    behavior: domain
+    format: mrs
+    path: ./vendor_bilibili_suffix.mrs
   cn_domain_full:
     type: file
     behavior: domain
