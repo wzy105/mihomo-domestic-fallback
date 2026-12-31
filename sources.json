@@ -10,14 +10,76 @@
       "commit": "f65116241954013f67975cd347f4fd9082cc5317",
       "vendor_mappings": [
         "ALIBABA",
-        "BAIDU",
-        "BILIBILI",
-        "BYTEDANCE",
-        "QIHOO360",
         "TENCENT",
-        "XIAOMI"
+        "BILIBILI",
+        "XIAOMI",
+        "BYTEDANCE",
+        "BAIDU",
+        "QIHOO360"
       ],
-      "parsed_vendor_patterns": 331
+      "parsed_vendor_patterns": 331,
+      "vendor_dns_mappings": [
+        {
+          "name": "ALIBABA",
+          "dns": "https://dns.alidns.com/dns-query",
+          "exact_patterns": 3,
+          "suffix_patterns": 89,
+          "exact_file": "vendor_alibaba_exact.mrs",
+          "suffix_file": "vendor_alibaba_suffix.mrs"
+        },
+        {
+          "name": "TENCENT",
+          "dns": "https://doh.pub/dns-query",
+          "exact_patterns": 14,
+          "suffix_patterns": 59,
+          "exact_file": "vendor_tencent_exact.mrs",
+          "suffix_file": "vendor_tencent_suffix.mrs"
+        },
+        {
+          "name": "BILIBILI",
+          "dns": "https://doh.pub/dns-query",
+          "exact_patterns": 2,
+          "suffix_patterns": 16,
+          "exact_file": "vendor_bilibili_exact.mrs",
+          "suffix_file": "vendor_bilibili_suffix.mrs"
+        },
+        {
+          "name": "XIAOMI",
+          "dns": "https://doh.pub/dns-query",
+          "exact_patterns": 4,
+          "suffix_patterns": 18,
+          "exact_file": "vendor_xiaomi_exact.mrs",
+          "suffix_file": "vendor_xiaomi_suffix.mrs"
+        },
+        {
+          "name": "BYTEDANCE",
+          "dns": "180.184.2.2",
+          "exact_patterns": 1,
+          "suffix_patterns": 70,
+          "exact_file": "vendor_bytedance_exact.mrs",
+          "suffix_file": "vendor_bytedance_suffix.mrs"
+        },
+        {
+          "name": "BAIDU",
+          "dns": "180.76.76.76",
+          "exact_patterns": 3,
+          "suffix_patterns": 31,
+          "exact_file": "vendor_baidu_exact.mrs",
+          "suffix_file": "vendor_baidu_suffix.mrs"
+        },
+        {
+          "name": "QIHOO360",
+          "dns": "https://doh.360.cn/dns-query",
+          "exact_patterns": 0,
+          "suffix_patterns": 21,
+          "exact_file": null,
+          "suffix_file": "vendor_qihoo360_suffix.mrs"
+        }
+      ],
+      "vendor_overlap_validation": {
+        "cross_vendor_exact_overrides": 5,
+        "ambiguous_cross_vendor_overlaps": 0
+      }
     }
   },
   "result": {

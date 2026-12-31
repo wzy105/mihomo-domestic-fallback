@@ -1,0 +1,22 @@
+# Generated automatically from Sukka DOMESTICS; suffix and subdomain-only patterns. Do not edit manually.
++.360.cn
++.360.com
++.360.net
++.360kuai.com
++.360os.com
++.360safe.com
++.360simg.com
++.baomitu.com
++.haosou.com
++.qiku.com
++.so.com
++.yunpan.cn
++.yunpan.com
++.yunpan.com.cn
+.360tpcdn.com
+.360webcache.com
+.qh-cdn.com
+.qhmsg.com
+.qhstatic.com
+.qhupdate.com
+.qihucdn.com

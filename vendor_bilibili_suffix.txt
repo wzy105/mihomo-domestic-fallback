@@ -1,0 +1,17 @@
+# Generated automatically from Sukka DOMESTICS; suffix and subdomain-only patterns. Do not edit manually.
++.bilibili.cn
++.bilibili.com
++.bilicomic.com
++.bilicomics.com
++.biligame.com
++.biliimg.com
++.hdslb.com
+.acgvideo.com
+.biliapi.com
+.biliapi.net
+.bilicdn1.com
+.biligame.net
+.bilivideo.cn
+.bilivideo.com
+.bilivideo.net
+.bulicdn2.com

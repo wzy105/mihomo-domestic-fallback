@@ -1,0 +1,4 @@
+# Generated automatically from Sukka DOMESTICS; exact domains. Do not edit manually.
+mirrors.aliyun.com
+upos-sz-estgoss.bilivideo.com
+upos-sz-mirrorali.bilivideo.com

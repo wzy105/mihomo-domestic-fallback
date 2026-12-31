@@ -1,0 +1,19 @@
+# Generated automatically from Sukka DOMESTICS; suffix and subdomain-only patterns. Do not edit manually.
++.duokan.com
++.gorouter.info
++.mi.com
++.mipay.com
++.miui.com
++.miwifi.com
++.xiaomi.cn
++.xiaomi.com
++.xiaomi.net
++.xiaomiev.com
++.xiaomiyoupin.com
+.mi-fds.com
+.mi-idc.com
+.mi-img.com
+.mifile.cn
+.mijia.tech
+.xiaoaisound.com
+.xiaomixiaoai.com
