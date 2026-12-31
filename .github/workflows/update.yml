@@ -54,6 +54,27 @@ jobs:
           test "$(stat -c%s /tmp/cn_domain_other.mrs)" -gt 100
           /tmp/mihomo convert-ruleset domain mrs /tmp/cn_domain_other.mrs /tmp/roundtrip.txt
           test -s /tmp/roundtrip.txt
+          python - <<'PY'
+          from pathlib import Path
+
+          def rules(path):
+              return sorted(
+                  line.strip()
+                  for line in Path(path).read_text(encoding="utf-8").splitlines()
+                  if line.strip() and not line.lstrip().startswith("#")
+              )
+
+          expected = rules("cn_domain_other.txt")
+          actual = rules("/tmp/roundtrip.txt")
+          if expected != actual:
+              missing = sorted(set(expected) - set(actual))[:10]
+              extra = sorted(set(actual) - set(expected))[:10]
+              raise SystemExit(
+                  f"MRS round-trip mismatch: expected={len(expected)}, actual={len(actual)}, "
+                  f"missing={missing}, extra={extra}"
+              )
+          print(f"MRS round-trip exact match: {len(expected)} domain rules")
+          PY
           mv /tmp/cn_domain_other.mrs cn_domain_other.mrs
 
       - name: Commit generated files when changed
