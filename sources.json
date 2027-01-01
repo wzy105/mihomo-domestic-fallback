@@ -1,9 +1,9 @@
 {
   "sources": {
     "dnsmasq_china_list": {
-      "url": "https://raw.githubusercontent.com/felixonmars/dnsmasq-china-list/cec9ce1eb38bc8feced1282cf494a82e4e8b1e5f/accelerated-domains.china.conf",
-      "commit": "cec9ce1eb38bc8feced1282cf494a82e4e8b1e5f",
-      "parsed_domains": 107605
+      "url": "https://raw.githubusercontent.com/felixonmars/dnsmasq-china-list/1353593db277f38fc4fad54ead95b9671183c342/accelerated-domains.china.conf",
+      "commit": "1353593db277f38fc4fad54ead95b9671183c342",
+      "parsed_domains": 107639
     },
     "sukka_surge_domestics": {
       "url": "https://raw.githubusercontent.com/SukkaW/Surge/f65116241954013f67975cd347f4fd9082cc5317/Source/non_ip/domestic.ts",
@@ -83,20 +83,20 @@
     }
   },
   "result": {
-    "domain_patterns": 107466,
+    "domain_patterns": 107500,
     "validation": {
       "exact_patterns": 109,
-      "suffix_patterns": 107357,
+      "suffix_patterns": 107391,
       "vendor_overlap_patterns": 0,
       "uncovered_non_vendor_source_apexes": 0,
       "invalid_patterns": 0,
       "duplicate_patterns": 0
     },
     "subtraction": "conservative static difference; overlapping suffix trees are narrowed to exact source apexes",
-    "full_coverage_patterns": 107600,
+    "full_coverage_patterns": 107634,
     "full_coverage_validation": {
-      "suffix_patterns": 107600,
-      "covered_source_domains": 107605,
+      "suffix_patterns": 107634,
+      "covered_source_domains": 107639,
       "vendor_source_apexes_relying_on_policy_priority": 134,
       "suffix_patterns_overlapping_vendor_rules": 243,
       "uncovered_source_domains": 0,
